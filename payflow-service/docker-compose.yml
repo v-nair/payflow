@@ -1,0 +1,71 @@
+version: '3.8'
+
+services:
+  payment-service:
+    build: ./payflow-service
+    ports:
+      - "50051:50051"
+    environment:
+      - DATABASE_URL=postgres://payflow:payflow@postgres:5432/payflow?sslmode=disable
+      - GRPC_PORT=50051
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      - ENVIRONMENT=development
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  gateway:
+    build: ./payflow-gateway
+    ports:
+      - "8002:8002"
+    environment:
+      - PAYMENT_SERVICE_GRPC=payment-service:50051
+      - REDIS_URL=redis://redis:6379/0
+      - GATEWAY_PORT=8002
+      - SECRET_KEY=your-secret-key-min-32-characters
+    depends_on:
+      - payment-service
+      - redis
+
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      - POSTGRES_USER=payflow
+      - POSTGRES_PASSWORD=payflow
+      - POSTGRES_DB=payflow
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_data:/data
+
+  rabbitmq:
+    image: rabbitmq:3-alpine
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: rabbitmq-diagnostics -q ping
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
+  redis_data:
+  rabbitmq_data:

@@ -1,0 +1,25 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+*.log
+.DS_Store
+node_modules/
+dist/
+build/
+*.egg-info/
+
+# Go
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+vendor/
+
+# Generated protobuf
+*.pb.go
+*_pb2.py
+*_pb2_grpc.py

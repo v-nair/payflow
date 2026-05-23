@@ -1,0 +1,123 @@
+syntax = "proto3";
+
+package payflow;
+
+option go_package = "payflow-service/proto";
+
+service PaymentService {
+  rpc ProcessPayment(PaymentRequest) returns (PaymentResponse);
+  rpc ProcessRefund(RefundRequest) returns (RefundResponse);
+  rpc GetTransaction(TransactionRequest) returns (TransactionResponse);
+  rpc ListTransactions(ListTransactionsRequest) returns (ListTransactionsResponse);
+  rpc CreateWebhook(CreateWebhookRequest) returns (WebhookResponse);
+  rpc ConvertCurrency(CurrencyConversionRequest) returns (CurrencyConversionResponse);
+}
+
+message Money {
+  string currency = 1;
+  string amount = 2;  // Decimal as string to preserve precision
+}
+
+message PaymentRequest {
+  string idempotency_key = 1;
+  string source_account = 2;
+  string destination_account = 3;
+  Money amount = 4;
+  string description = 5;
+  string payment_method = 6;  // card, bank_transfer, wallet
+  string metadata = 7;  // JSON string
+  string webhook_url = 8;
+  string ip_address = 9;
+  string device_info = 10;
+}
+
+message PaymentResponse {
+  string transaction_id = 1;
+  string reference = 2;
+  string status = 3;  // pending, completed, failed
+  Money amount = 4;
+  Money fee = 5;
+  string created_at = 6;
+  string completed_at = 7;
+  string failure_reason = 8;
+}
+
+message RefundRequest {
+  string original_transaction_id = 1;
+  string idempotency_key = 2;
+  string reason = 3;
+  Money amount = 4;  // Optional: partial refund
+}
+
+message RefundResponse {
+  string refund_id = 1;
+  string reference = 2;
+  string status = 3;
+  Money amount = 4;
+  string created_at = 5;
+}
+
+message TransactionRequest {
+  string transaction_id = 1;
+}
+
+message TransactionResponse {
+  string transaction_id = 1;
+  string reference = 2;
+  string type = 3;  // payment, refund
+  string status = 4;
+  string source_account = 5;
+  string destination_account = 6;
+  Money amount = 7;
+  Money fee = 8;
+  string description = 9;
+  string created_at = 10;
+  string updated_at = 11;
+  string completed_at = 12;
+  string failure_reason = 13;
+  string idempotency_key = 14;
+}
+
+message ListTransactionsRequest {
+  string account_id = 1;
+  int32 page = 2;
+  int32 page_size = 3;
+  string status = 4;
+  string start_date = 5;
+  string end_date = 6;
+}
+
+message ListTransactionsResponse {
+  repeated TransactionResponse transactions = 1;
+  int32 total_count = 2;
+  int32 page = 3;
+  int32 page_size = 4;
+}
+
+message CreateWebhookRequest {
+  string account_id = 1;
+  string url = 2;
+  repeated string events = 3;  // payment.completed, refund.processed, etc.
+  string secret = 4;  // For HMAC signature
+}
+
+message WebhookResponse {
+  string webhook_id = 1;
+  string status = 2;
+  string created_at = 3;
+}
+
+message CurrencyConversionRequest {
+  string from_currency = 1;
+  string to_currency = 2;
+  string amount = 3;
+}
+
+message CurrencyConversionResponse {
+  string from_currency = 1;
+  string to_currency = 2;
+  string original_amount = 3;
+  string converted_amount = 4;
+  string exchange_rate = 5;
+  string timestamp = 6;
+}
