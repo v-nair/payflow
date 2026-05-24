@@ -68,14 +68,15 @@ message TransactionResponse {
   string status = 4;
   string source_account = 5;
   string destination_account = 6;
-  Money amount = 7;
-  Money fee = 8;
+  string amount = 7;          // decimal as string
+  string fee = 8;             // decimal as string
   string description = 9;
   string created_at = 10;
   string updated_at = 11;
   string completed_at = 12;
   string failure_reason = 13;
   string idempotency_key = 14;
+  string currency = 15;
 }
 
 message ListTransactionsRequest {

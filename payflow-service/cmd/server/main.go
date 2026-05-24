@@ -17,7 +17,6 @@ import (
 
 	"payflow-service/internal/config"
 	"payflow-service/internal/db"
-	"payflow-service/internal/mq"
 	"payflow-service/internal/service"
 	pb "payflow-service/proto"
 )

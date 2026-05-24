@@ -1,18 +1,19 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
-	"net/url"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/rabbitmq/amqp091-go"
 	"github.com/shopspring/decimal"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -63,21 +64,21 @@ func (s *PaymentService) ProcessPayment(ctx context.Context, req *pb.PaymentRequ
 
 	// Create transaction
 	txn := &models.Transaction{
-		Reference:         generateReference(),
-		Type:              "payment",
-		Status:            "pending",
-		SourceAccount:     req.SourceAccount,
+		Reference:          generateReference(),
+		Type:               "payment",
+		Status:             "pending",
+		SourceAccount:      req.SourceAccount,
 		DestinationAccount: req.DestinationAccount,
-		Amount:            amount,
-		Fee:               fee,
-		Currency:          req.Amount.Currency,
-		Description:       req.Description,
-		PaymentMethod:     req.PaymentMethod,
-		IdempotencyKey:    req.IdempotencyKey,
-		WebhookURL:        req.WebhookUrl,
-		IPAddress:         req.IpAddress,
-		DeviceInfo:        req.DeviceInfo,
-		Metadata:          req.Metadata,
+		Amount:             amount,
+		Fee:                fee,
+		Currency:           req.Amount.Currency,
+		Description:        req.Description,
+		PaymentMethod:      req.PaymentMethod,
+		IdempotencyKey:     nullString(req.IdempotencyKey),
+		WebhookURL:         nullString(req.WebhookUrl),
+		IPAddress:          nullString(req.IpAddress),
+		DeviceInfo:         nullString(req.DeviceInfo),
+		Metadata:           req.Metadata,
 	}
 
 	if err := s.insertTransaction(ctx, txn); err != nil {
@@ -111,7 +112,7 @@ func (s *PaymentService) processPaymentAsync(txn *models.Transaction) {
 	}
 
 	// Send webhook
-	if txn.WebhookURL != "" {
+	if txn.WebhookURL.Valid && txn.WebhookURL.String != "" {
 		s.sendWebhookNotification(txn, newStatus)
 	}
 
@@ -157,17 +158,17 @@ func (s *PaymentService) ProcessRefund(ctx context.Context, req *pb.RefundReques
 
 	// Create refund transaction
 	refund := &models.Transaction{
-		Reference:         generateReference(),
-		Type:              "refund",
-		Status:            "pending",
-		SourceAccount:     original.DestinationAccount,  // Reverse
-		DestinationAccount: original.SourceAccount,       // Reverse
-		Amount:            refundAmount,
-		Fee:               decimal.Zero,
-		Currency:          original.Currency,
-		Description:       fmt.Sprintf("Refund: %s", req.Reason),
-		IdempotencyKey:    req.IdempotencyKey,
-		Metadata:          fmt.Sprintf(`{"original_txn":"%s","reason":"%s"}`, original.ID, req.Reason),
+		Reference:          generateReference(),
+		Type:               "refund",
+		Status:             "pending",
+		SourceAccount:      original.DestinationAccount, // Reverse
+		DestinationAccount: original.SourceAccount,      // Reverse
+		Amount:             refundAmount,
+		Fee:                decimal.Zero,
+		Currency:           original.Currency,
+		Description:        fmt.Sprintf("Refund: %s", req.Reason),
+		IdempotencyKey:     nullString(req.IdempotencyKey),
+		Metadata:           fmt.Sprintf(`{"original_txn":"%s","reason":"%s"}`, original.ID, req.Reason),
 	}
 
 	if err := s.insertTransaction(ctx, refund); err != nil {
@@ -376,13 +377,22 @@ func (s *PaymentService) sendWebhookNotification(txn *models.Transaction, event 
 		},
 	}
 
-	jsonData, _ := json.Marshal(payload)
-	
-	resp, err := http.Post(txn.WebhookURL, "application/json", 
-		nil) // Would use actual payload in production
-	_ = resp
-	_ = err
-	_ = jsonData
+	jsonData, err := json.Marshal(payload)
+	if err != nil {
+		log.Printf("webhook payload marshal failed: %v", err)
+		return
+	}
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Post(txn.WebhookURL.String, "application/json", bytes.NewReader(jsonData))
+	if err != nil {
+		log.Printf("webhook POST to %s failed: %v", txn.WebhookURL.String, err)
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		log.Printf("webhook POST to %s returned status %d", txn.WebhookURL.String, resp.StatusCode)
+	}
 }
 
 func (s *PaymentService) publishToQueue(txn *models.Transaction, status string) {
@@ -508,7 +518,9 @@ func (s *PaymentService) fullTransactionToProto(txn *models.Transaction) *pb.Tra
 		Currency:           txn.Currency,
 		Description:        txn.Description,
 		CreatedAt:          txn.CreatedAt.Format(time.RFC3339),
-		IdempotencyKey:     txn.IdempotencyKey,
+		UpdatedAt:          txn.UpdatedAt.Format(time.RFC3339),
+		FailureReason:      txn.FailureReason,
+		IdempotencyKey:     txn.IdempotencyKey.String,
 	}
 	if txn.CompletedAt.Valid {
 		resp.CompletedAt = txn.CompletedAt.Time.Format(time.RFC3339)
@@ -527,4 +539,9 @@ func (s *PaymentService) refundToProto(txn *models.Transaction) *pb.RefundRespon
 		},
 		CreatedAt: txn.CreatedAt.Format(time.RFC3339),
 	}
+}
+
+// nullString wraps a possibly-empty string for nullable text columns.
+func nullString(s string) sql.NullString {
+	return sql.NullString{String: s, Valid: s != ""}
 }
